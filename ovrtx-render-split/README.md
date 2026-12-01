@@ -126,7 +126,7 @@ value as a string and the setting has no effect.
    ```
 
 3. **The same during training.** Verified with 3 iterations: the warning appears before the first iteration, and
-   training continues. Add `--viz newton_gl` to watch the scene. The viewer was not tested here (no display).
+   training continues. Add `--viz newton_gl` to watch the scene. The viewer was not tested with this command.
 
    ```
    uv run --extra ovrtx isaaclab train --rl_library rsl_rl --task Isaac-Cartpole-Camera --num_envs 512 \
@@ -146,12 +146,13 @@ value as a string and the setting has no effect.
        'env.scene.tiled_camera.render_settings.omni:rtx:rtpt:spp=["Int",100]'
    ```
 
-5. **Samples per pixel, fixed group size.** Same command as 4 with the value `256`. Expected: no warning, the
-   agent runs. Verified through the script, not through this command.
+5. **Samples per pixel, fixed group size.** Same command as 4 with the value `256`. Verified: no warning, the
+   agent runs.
 
 6. **Many environments or large images.** Needs a GPU well above 80 GB, see "GPU memory". Expected there: the
-   warning with 6144 or 72 environments per render product. On a 48 GB GPU both commands fail with
-   `ERROR_OUT_OF_DEVICE_MEMORY` in the renderer log before or after the split. Not verified above 48 GB.
+   warning with 6144 or 72 environments per render product. Verified on a 48 GB GPU that both commands fail
+   with `NGX CreateFeature failed` and `ERROR_OUT_OF_DEVICE_MEMORY` in the console, exit code 1. Not verified
+   above 48 GB.
 
    ```
    uv run --extra ovrtx isaaclab random_agent --task Isaac-Cartpole-Camera --num_envs 12288 --max_steps 20 \
@@ -162,7 +163,8 @@ value as a string and the setting has no effect.
 
 7. **Step time with and without the search.** The documented benchmark command with the overrides of case 2, once
    as is and once with `ISAAC_LAB_OVRTX_MAX_ENVS_PER_RENDER_PRODUCT=256`. The second run skips the failed first
-   frame. Not run here.
+   frame. Verified: both runs end with the same layout and about the same throughput, 4118 and 4175 steps per
+   second, and the startup step took 1.35 s with the search and 1.07 s without it.
 
    ```
    uv run --extra ovrtx isaaclab benchmark runtime --task Isaac-Cartpole-Camera --num_envs 512 \
@@ -172,7 +174,11 @@ value as a string and the setting has no effect.
    ```
 
 8. **Look at the camera images.** The tutorial script of the tiled camera panel accepts the same overrides and
-   shows the images of 12 environments in the Newton viewer. Needs a display. Not run here.
+   shows the images of 12 environments in the Newton viewer. Needs a display. Verified under a virtual X display:
+   the console shows the split warning, and the viewer shows the camera images of 12 environments with the camera
+   source "Camera (RGB sensor)". The script runs until you close the window.
+
+   ![Newton viewer with the tiled camera panel](images/visualizer-tiled-camera-panel.png)
 
    ```
    uv run --extra ovrtx python scripts/tutorials/07_visualizers/run_tiled_camera_visualizer.py \
