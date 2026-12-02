@@ -104,7 +104,8 @@ the Isaac Lab repository root.
 The first frame fails on purpose in the cases with a warning. The renderer reports that failure with `[Error]` lines
 from `omni.rtx` before the warning, for example "Path Tracing sample buffer needs 6066995200 bytes ... above the
 device storage-buffer limit of 4294967295 bytes" and "Renderer failed to return results for a partition of 1
-products". These lines are expected. They are a failure only when no warning follows them.
+products". These lines are expected. In cases 2, 3, 7 and 8, they are a failure only when no warning follows them.
+Cases 4 and 6 end with their own expected errors.
 
 The per-camera render setting needs a list of a type name and a value. Write it with double quotes around the whole
 override and single quotes around the type name:
@@ -113,26 +114,30 @@ override and single quotes around the type name:
 "env.scene.tiled_camera.render_settings.omni:rtx:rtpt:spp=['Int',100]"
 ```
 
-This form reaches Isaac Lab unchanged in `bash`, Git Bash, the Windows command prompt (`cmd.exe`), Windows
-PowerShell 5.1 and PowerShell 7. Do not use the opposite quotes (single quotes outside, double quotes inside). The
-command prompt keeps the outer single quotes and removes the inner double quotes, so Hydra stops with
-`LexerNoViableAltException`. Windows PowerShell 5.1 removes the inner double quotes as well. Isaac Lab then receives
-the text `[Int,100]` instead of a list, and the run stops at the camera start with
-`ValueError: too many values to unpack (expected 2)`.
+By the argument rules of each shell, Isaac Lab receives the same text `env...spp=['Int',100]` in `bash`, Git Bash,
+the Windows command prompt (`cmd.exe`), Windows PowerShell 5.1 and PowerShell 7. Only `bash` was run, see the end of
+this section. Do not use the opposite quotes (single quotes outside, double quotes inside). The command prompt keeps
+the outer single quotes, and the inner double quotes are lost, so Hydra stops with `LexerNoViableAltException`. In
+Windows PowerShell 5.1, the inner double quotes are lost as well. Isaac Lab then receives the text `[Int,100]`
+instead of a list, and the run stops at the camera start with `ValueError: too many values to unpack (expected 2)`.
 
 On Windows:
 
-- Write each command on one line. Remove the `\` at the line ends and join the lines.
-- Set the environment variable of cases 4, 5 and 7 before the command, and remove it after the command. Otherwise
-  it stays set for the next checks. The examples set the value `all` of case 4. Cases 5 and 7 use `256`.
+- Join each line that ends with `\` to the next line, and delete the `\`. A line without `\` at the end is the end
+  of a command. Case 6 contains two commands.
+- In case 4, delete `ISAAC_LAB_OVRTX_MAX_ENVS_PER_RENDER_PRODUCT=all` at the start of the command. That prefix works
+  only in `bash`. Set the variable with a separate command instead, as shown below.
+- Cases 4, 5, 6 (the check on 96 GB) and 7 (the second run) need the environment variable. Set it before the
+  command. Clear it after the command. Otherwise it stays set for the next checks. The examples below use the value
+  `all` of case 4. Use `256` in cases 5 and 7. Use `6144` or `72` in case 6.
   - Command prompt: `set ISAAC_LAB_OVRTX_MAX_ENVS_PER_RENDER_PRODUCT=all`, then the command, then
     `set ISAAC_LAB_OVRTX_MAX_ENVS_PER_RENDER_PRODUCT=`.
   - PowerShell: `$env:ISAAC_LAB_OVRTX_MAX_ENVS_PER_RENDER_PRODUCT="all"`, then the command, then
     `Remove-Item Env:ISAAC_LAB_OVRTX_MAX_ENVS_PER_RENDER_PRODUCT`.
 
-The commands were run on Linux with `bash`. Case 2 ran with the quotes above. The other cases ran with the older
-form `'...spp=["Int",100]'`, which gives Isaac Lab the same value in `bash`. The Windows behavior of the quotes comes
-from the argument rules of the command prompt, PowerShell and the C runtime. It was not run on Windows.
+The commands were run on Linux with `bash`. Case 2 ran with the quotes above. Cases 3, 4, 5, 7 and 8 ran with the
+older form `'...spp=["Int",100]'`, which gives Isaac Lab the same value in `bash`. The Windows behavior of the
+quotes comes from the argument rules of the command prompt, PowerShell and the C runtime. It was not run on Windows.
 
 1. **Baseline, no split expected.** Verified.
 
@@ -155,7 +160,21 @@ from the argument rules of the command prompt, PowerShell and the C runtime. It 
    ```
 
 3. **The same during training.** Verified with 3 iterations: the warning appears before the first iteration, and
-   training continues. Add `--viz newton_gl` to watch the scene. The viewer was not tested with this command.
+   training continues.
+
+   To watch the scene, add `--viz newton_gl`. The viewer then opens about 630 m from the center of the scene. At
+   this distance, all 512 environments fit in the view, and each cartpole is only a small dot. The Isaac Lab
+   visualizer selects this view, and the split does not change it. The viewer opens at the same place without the
+   samples-per-pixel override. It also opens there with `renderer=newton_warp` (NVBugs 7185977). This view is
+   expected and is not a failure. To look at one environment:
+
+   1. In the side panel, drag the **Visible Envs** slider to 1.
+   2. Point at the 3D view and press F. The view moves to the visible environment.
+
+   With `--viz newton_gl`, the **Camera Source** list has only **Perspective**, so the viewer does not show the
+   camera images. With `--viz newton_rtx`, the list also has "Camera (RGB sensor)". That was checked with 16
+   environments only, not with this command. The viewer distance, the steps above and the Camera Source list of
+   `--viz newton_gl` were verified under a virtual X display. Case 8 shows the camera images.
 
    ```
    uv run --extra ovrtx isaaclab train --rl_library rsl_rl --task Isaac-Cartpole-Camera --num_envs 512 \
@@ -180,10 +199,23 @@ from the argument rules of the command prompt, PowerShell and the C runtime. It 
 5. **Samples per pixel, fixed group size.** Same command as 4 with the value `256`. Verified: no warning, the
    agent runs.
 
-6. **Many environments or large images.** Needs a GPU well above 80 GB, see "GPU memory". Expected there: the
-   warning with 6144 or 72 environments per render product. Verified on a 48 GB GPU that both commands fail
-   with `NGX CreateFeature failed` and `ERROR_OUT_OF_DEVICE_MEMORY` in the console, exit code 1. Not verified
-   above 48 GB.
+6. **Many environments or large images.** These cases need more GPU memory than common GPUs have, see "GPU
+   memory". Expected on GPUs up to 96 GB: the first frame fails at the 4 GiB limit of the 64-byte buffer, with
+   "Buffer view for 'Material Struct (MDL Distilled Mtl)' spans ... bytes". The search then tries 2, 4, 8 and 16
+   render products. Each try fails with an out-of-memory error, for example `Out of GPU memory allocating resource
+   ...`, `Failed to allocate ... LdrColor resource`, `ERROR_OUT_OF_DEVICE_MEMORY` or `NGX CreateFeature failed`.
+   The run exits with code 1. This is a known limitation, not a failure of the check. Record the result as SKIP,
+   the same result as the script gives. Verified on a 48 GB GPU. QA saw the same on a 96 GB and a 32 GB GPU
+   (NVBugs 7186342).
+
+   On a GPU with enough memory, the search works and the warning names 6144 or 72 environments per render
+   product. The search needs more memory than a fixed group size, because the failed tries add to the total.
+
+   It is not known yet whether a fixed group size fits on a 96 GB GPU. To check this on a 96 GB GPU, run the first
+   command with `ISAAC_LAB_OVRTX_MAX_ENVS_PER_RENDER_PRODUCT=6144`. Run the second command with the value `72`.
+   These values turn off the search. Expected if the group fits: no warning, the agent runs, exit code 0. If an
+   out-of-memory error appears, the group does not fit. Report either result in NVBugs 7186342. It is not a failure
+   of the check.
 
    ```
    uv run --extra ovrtx isaaclab random_agent --task Isaac-Cartpole-Camera --num_envs 12288 --max_steps 20 \
@@ -242,13 +274,25 @@ The renderer needs a lot of GPU memory per rendered pixel. Measured with one ren
 
 That is about 0.9 KiB per rendered pixel. DLSS adds at least 70 bytes per output pixel on top: the same 36.1 million
 rendered pixels with a 12144x11880 output ran out of memory at 45.7 GiB. The pixel limit of
-the 64-byte buffer lies at 67 million rendered pixels, so a frame at that limit needs about 60 GB of GPU memory
-before the split. The search then keeps the failed try in the scene (about 10 GB, measured with the search
-disabled) and renders the two halves, which need about the same total as the whole. The two pixel cases therefore
-need a GPU well above 80 GB. This was not verified. On a 48 GB GPU they end as SKIP after the renderer reports
-`ERROR_OUT_OF_DEVICE_MEMORY` or `NGX CreateFeature failed`. A fixed group size does not help there, because two
-half-size render products need the same total memory. DLSS off does not help either, because the limit counts
-rendered pixels.
+the 64-byte buffer lies at 67 million rendered pixels. DLSS renders such a large tiled image at half the output
+size along each axis. The two pixel cases render about 69 million pixels, just above that limit, for an output of
+about 277 million pixels. A frame of these cases therefore needs an estimated 60 GiB for the rendered pixels and at
+least 18 GiB for DLSS. That is about 78 GiB or more. Every group size of the two pixel cases renders about the same
+number of pixels in total, so a split does not reduce this total.
+
+The search adds to it. The failed first try of these cases holds about 10 GiB (measured with the search disabled).
+The failed render products stay in the scene, as the warning says. The renderer frees their GPU memory only 4
+renderer frames later, and the search renders one frame per try. So the memory of the failed tries adds up while the
+tries fail. Measured on 48 GB with 512 environments at 128x128 and 200 samples per pixel: the search peaked about 21
+GiB higher than a fixed group size, and within a few frames after the first rendered frame the memory went back to
+within 0.5 GiB of the fixed group size. The search also halves the group after an out-of-memory failure. A smaller
+group does not help there, because all groups together need about the same memory. So each further try only adds the
+memory of one more failed try.
+
+On a 48 GB GPU the two pixel cases end as SKIP after the renderer reports `ERROR_OUT_OF_DEVICE_MEMORY` or `NGX
+CreateFeature failed`. A fixed group size does not help there, because every group size renders about the same
+number of pixels. DLSS off does not help either, because the limit counts rendered pixels. On 96 GB, QA saw the same
+failure (NVBugs 7186342). It is not known yet whether a fixed group size fits there without the failed tries.
 
 The SPP case is the one that fits on common GPUs. Its sample buffer grows with the samples per pixel while the other
 buffers stay small.
@@ -281,5 +325,6 @@ Optional checks with the environment variable:
 | `--case many-spp --max_envs_per_render_product 256` | PASS | 8.4 GiB | 30 s | fixed group size 256: no search, all images valid |
 | `--case many-envs --max_envs_per_render_product 6144` | SKIP | 41.7 GiB | 34 s | out of memory with two render products of 6144 environments |
 
-The difference between 13.1 GiB (search) and 8.4 GiB (fixed group) is the failed first try, which stays in the
-scene. The script samples the GPU memory once per second, so a short peak can be missed.
+The difference between 13.1 GiB (search) and 8.4 GiB (fixed group) comes from the failed first try. The renderer
+frees its memory a few frames later, so the peak is higher, but the memory during the steps is about the same. The
+script samples the GPU memory once per second, so a short peak can be missed.
