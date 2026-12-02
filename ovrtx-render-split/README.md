@@ -278,9 +278,11 @@ at 67 million rendered pixels. DLSS renders such a large tiled image at half the
 two pixel cases render about 69 million pixels, just above that limit, for an output of about 277 million pixels. A
 frame of these cases therefore needs an estimated 60 GiB for the rendered pixels and at least 18 GiB for DLSS. That
 is about 78 GiB or more. A split gives each render product fewer pixels, so that each buffer stays below the 4 GiB
-limit. But one step renders all render products, so the step still renders about 69 million pixels and needs about
-the same memory. For example, with 12288 environments, 4 render products of 3072 environments each render about 17
-million pixels each, and 69 million together.
+limit. A split lowers the total memory only in part. One step renders all render products, so most buffers still
+cover all 69 million pixels. For example, with 12288 environments, 4 render products of 3072 environments each
+render about 17 million pixels each, and 69 million together. Some buffers are sized only for the largest render
+product. In a test of the renderer alone with 16.8 million pixels, 4 render products used about 27 % less GPU memory
+than 1 render product. That test used a newer renderer version, and it was not repeated in Isaac Lab.
 
 The search adds to it. The failed first try of these cases holds about 10 GiB (measured with the search disabled).
 The failed render products stay in the scene, as the warning says. The renderer frees their GPU memory only 4
@@ -288,13 +290,13 @@ renderer frames later, and the search renders one frame per try. So the memory o
 tries fail. Measured on 48 GB with 512 environments at 128x128 and 200 samples per pixel: the search peaked about 21
 GiB higher than a fixed group size, and within a few frames after the first rendered frame the memory went back to
 within 0.5 GiB of the fixed group size. The search also halves the group after an out-of-memory failure. A smaller
-group does not help there, because all groups together need about the same memory. So each further try only adds the
-memory of one more failed try.
+group helps only a little there, because all groups together still need most of the memory. So each further try only
+adds the memory of one more failed try.
 
 On a 48 GB GPU the two pixel cases end as SKIP after the renderer reports `ERROR_OUT_OF_DEVICE_MEMORY` or `NGX
-CreateFeature failed`. A fixed group size does not help there, because every group size renders about the same
-number of pixels. DLSS off does not help either, because the limit counts rendered pixels. On 96 GB, QA saw the same
-failure (NVBugs 7186342). It is not known yet whether a fixed group size fits there without the failed tries.
+CreateFeature failed`. A fixed group size did not help there either, because it lowers the memory only in part. DLSS
+off does not help either, because the limit counts rendered pixels. On 96 GB, QA saw the same failure (NVBugs
+7186342). It is not known yet whether a fixed group size fits there without the failed tries.
 
 The SPP case is the one that fits on common GPUs. Its sample buffer grows with the samples per pixel while the other
 buffers stay small.
