@@ -99,13 +99,40 @@ at a larger internal scale, so a half-size image can still fail and the search h
 The documented Isaac Lab commands reproduce the same cases. The split warning appears in the console as a
 `[WARNING]` line of the form "The first frame failed while camera ... rendered all 512 environments in one render
 product. ... The camera now uses 2 render products with at most 256 environments each." The commands below run from
-the Isaac Lab repository root. They were run on Linux with `bash`. On Windows PowerShell, keep the single quotes
-around the override that contains brackets, and set the environment variable with
-`$env:ISAAC_LAB_OVRTX_MAX_ENVS_PER_RENDER_PRODUCT="all"` on a line before the command.
+the Isaac Lab repository root.
 
-The per-camera render setting needs the type name in double quotes inside the override:
-`'env.scene.tiled_camera.render_settings.omni:rtx:rtpt:spp=["Int",100]'`. Without the quotes, Isaac Lab keeps the
-value as a string and the setting has no effect.
+The first frame fails on purpose in the cases with a warning. The renderer reports that failure with `[Error]` lines
+from `omni.rtx` before the warning, for example "Path Tracing sample buffer needs 6066995200 bytes ... above the
+device storage-buffer limit of 4294967295 bytes" and "Renderer failed to return results for a partition of 1
+products". These lines are expected. They are a failure only when no warning follows them.
+
+The per-camera render setting needs a list of a type name and a value. Write it with double quotes around the whole
+override and single quotes around the type name:
+
+```
+"env.scene.tiled_camera.render_settings.omni:rtx:rtpt:spp=['Int',100]"
+```
+
+This form reaches Isaac Lab unchanged in `bash`, Git Bash, the Windows command prompt (`cmd.exe`), Windows
+PowerShell 5.1 and PowerShell 7. Do not use the opposite quotes (single quotes outside, double quotes inside). The
+command prompt keeps the outer single quotes and removes the inner double quotes, so Hydra stops with
+`LexerNoViableAltException`. Windows PowerShell 5.1 removes the inner double quotes as well. Isaac Lab then receives
+the text `[Int,100]` instead of a list, and the run stops at the camera start with
+`ValueError: too many values to unpack (expected 2)`.
+
+On Windows:
+
+- Write each command on one line. Remove the `\` at the line ends and join the lines.
+- Set the environment variable of cases 4, 5 and 7 before the command, and remove it after the command. Otherwise
+  it stays set for the next checks. The examples set the value `all` of case 4. Cases 5 and 7 use `256`.
+  - Command prompt: `set ISAAC_LAB_OVRTX_MAX_ENVS_PER_RENDER_PRODUCT=all`, then the command, then
+    `set ISAAC_LAB_OVRTX_MAX_ENVS_PER_RENDER_PRODUCT=`.
+  - PowerShell: `$env:ISAAC_LAB_OVRTX_MAX_ENVS_PER_RENDER_PRODUCT="all"`, then the command, then
+    `Remove-Item Env:ISAAC_LAB_OVRTX_MAX_ENVS_PER_RENDER_PRODUCT`.
+
+The commands were run on Linux with `bash`. Case 2 ran with the quotes above. The other cases ran with the older
+form `'...spp=["Int",100]'`, which gives Isaac Lab the same value in `bash`. The Windows behavior of the quotes comes
+from the argument rules of the command prompt, PowerShell and the C runtime. It was not run on Windows.
 
 1. **Baseline, no split expected.** Verified.
 
@@ -116,13 +143,15 @@ value as a string and the setting has no effect.
 
    Expected: the random agent runs, no "render products" warning.
 
-2. **Samples per pixel, automatic split.** Verified: the warning names 2 render products of 256 environments.
+2. **Samples per pixel, automatic split.** Expected: the `[Error]` lines of the failed first frame, then the
+   warning with 2 render products of 256 environments, then the random agent runs and exits with code 0.
+   Verified.
 
    ```
    uv run --extra ovrtx isaaclab random_agent --task Isaac-Cartpole-Camera --num_envs 512 --max_steps 20 \
        physics=newton_mjwarp renderer=ovrtx \
        env.scene.tiled_camera.width=128 env.scene.tiled_camera.height=128 \
-       'env.scene.tiled_camera.render_settings.omni:rtx:rtpt:spp=["Int",100]'
+       "env.scene.tiled_camera.render_settings.omni:rtx:rtpt:spp=['Int',100]"
    ```
 
 3. **The same during training.** Verified with 3 iterations: the warning appears before the first iteration, and
@@ -132,18 +161,20 @@ value as a string and the setting has no effect.
    uv run --extra ovrtx isaaclab train --rl_library rsl_rl --task Isaac-Cartpole-Camera --num_envs 512 \
        --max_iterations 3 physics=newton_mjwarp renderer=ovrtx \
        env.scene.tiled_camera.width=128 env.scene.tiled_camera.height=128 \
-       'env.scene.tiled_camera.render_settings.omni:rtx:rtpt:spp=["Int",100]'
+       "env.scene.tiled_camera.render_settings.omni:rtx:rtpt:spp=['Int',100]"
    ```
 
-4. **Samples per pixel, search disabled.** Verified: the run stops with `RuntimeError: Operation 'step(dt=0.0)'
-   failed`, followed by the note "One cause of a failed frame is a camera sensor with too many environments ..."
-   and the line that names the environment variable. Exit code 1.
+4. **Samples per pixel, search disabled.** This case checks the error, not a working run. The value `all` keeps
+   all 512 environments in one render product, so the first frame must fail. Expected: the `[Error]` lines of the
+   failed frame, then `RuntimeError: Operation 'step(dt=0.0)' failed`, followed by the note "One cause of a failed
+   frame is a camera sensor with too many environments ..." and the line that names the environment variable.
+   Exit code 1. Verified.
 
    ```
    ISAAC_LAB_OVRTX_MAX_ENVS_PER_RENDER_PRODUCT=all uv run --extra ovrtx isaaclab random_agent \
        --task Isaac-Cartpole-Camera --num_envs 512 --max_steps 20 physics=newton_mjwarp renderer=ovrtx \
        env.scene.tiled_camera.width=128 env.scene.tiled_camera.height=128 \
-       'env.scene.tiled_camera.render_settings.omni:rtx:rtpt:spp=["Int",100]'
+       "env.scene.tiled_camera.render_settings.omni:rtx:rtpt:spp=['Int',100]"
    ```
 
 5. **Samples per pixel, fixed group size.** Same command as 4 with the value `256`. Verified: no warning, the
@@ -170,7 +201,7 @@ value as a string and the setting has no effect.
    uv run --extra ovrtx isaaclab benchmark runtime --task Isaac-Cartpole-Camera --num_envs 512 \
        --warmup_steps 10 --num_steps 50 physics=newton_mjwarp renderer=ovrtx \
        env.scene.tiled_camera.width=128 env.scene.tiled_camera.height=128 \
-       'env.scene.tiled_camera.render_settings.omni:rtx:rtpt:spp=["Int",100]'
+       "env.scene.tiled_camera.render_settings.omni:rtx:rtpt:spp=['Int',100]"
    ```
 
 8. **Look at the camera images.** The tutorial script of the tiled camera panel accepts the same overrides and
@@ -184,7 +215,7 @@ value as a string and the setting has no effect.
    uv run --extra ovrtx python scripts/tutorials/07_visualizers/run_tiled_camera_visualizer.py \
        --task Isaac-Cartpole-Camera --num_envs 512 --viz newton physics=newton_mjwarp renderer=ovrtx \
        env.scene.tiled_camera.width=128 env.scene.tiled_camera.height=128 \
-       'env.scene.tiled_camera.render_settings.omni:rtx:rtpt:spp=["Int",100]'
+       "env.scene.tiled_camera.render_settings.omni:rtx:rtpt:spp=['Int',100]"
    ```
 
 The commands show the warning and the error, but not the content of every environment image. The script adds
