@@ -273,12 +273,14 @@ The renderer needs a lot of GPU memory per rendered pixel. Measured with one ren
 | 36.1 million (6072x5940) | 35.5 GiB |
 
 That is about 0.9 KiB per rendered pixel. DLSS adds at least 70 bytes per output pixel on top: the same 36.1 million
-rendered pixels with a 12144x11880 output ran out of memory at 45.7 GiB. The pixel limit of
-the 64-byte buffer lies at 67 million rendered pixels. DLSS renders such a large tiled image at half the output
-size along each axis. The two pixel cases render about 69 million pixels, just above that limit, for an output of
-about 277 million pixels. A frame of these cases therefore needs an estimated 60 GiB for the rendered pixels and at
-least 18 GiB for DLSS. That is about 78 GiB or more. Every group size of the two pixel cases renders about the same
-number of pixels in total, so a split does not reduce this total.
+rendered pixels with a 12144x11880 output ran out of memory at 45.7 GiB. The pixel limit of the 64-byte buffer lies
+at 67 million rendered pixels. DLSS renders such a large tiled image at half the output size along each axis. The
+two pixel cases render about 69 million pixels, just above that limit, for an output of about 277 million pixels. A
+frame of these cases therefore needs an estimated 60 GiB for the rendered pixels and at least 18 GiB for DLSS. That
+is about 78 GiB or more. A split gives each render product fewer pixels, so that each buffer stays below the 4 GiB
+limit. But one step renders all render products, so the step still renders about 69 million pixels and needs about
+the same memory. For example, with 12288 environments, 4 render products of 3072 environments each render about 17
+million pixels each, and 69 million together.
 
 The search adds to it. The failed first try of these cases holds about 10 GiB (measured with the search disabled).
 The failed render products stay in the scene, as the warning says. The renderer frees their GPU memory only 4
